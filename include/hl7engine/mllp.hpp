@@ -14,9 +14,10 @@ inline constexpr char kCarriageReturn = '\x0D';  // CR
 inline constexpr std::size_t kDefaultMaxFrameBytes = std::size_t{1024} * 1024;
 
 enum class FrameError : std::uint8_t {
-  JunkBeforeStart,  // bytes arrived outside a frame (report once per run of junk)
-  FrameTooLarge,    // frame exceeded max_frame_bytes and was dropped
-  BadTerminator,    // 0x1C was not followed by 0x0D
+  JunkBeforeStart,   // bytes arrived outside a frame (report once per run of junk)
+  FrameTooLarge,     // frame exceeded max_frame_bytes and was dropped
+  BadTerminator,     // 0x1C was not followed by 0x0D
+  StartInsideFrame,  // 0x0B arrived before the current frame ended; partial frame dropped
 };
 
 struct FeedResult {
