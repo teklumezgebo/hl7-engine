@@ -1,0 +1,7 @@
+build/
+data/
+.cache/
+.DS_Store
+crash-*
+leak-*
+timeout-*

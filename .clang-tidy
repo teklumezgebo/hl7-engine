@@ -1,0 +1,8 @@
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  clang-analyzer-*,
+  performance-*
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/include/hl7engine/.*'
