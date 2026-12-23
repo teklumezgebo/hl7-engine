@@ -29,11 +29,18 @@ FeedResult FrameDecoder::feed(std::string_view bytes) {
         }
         break;
       case State::SawFS:
-        // TODO(M0 task 2): report BadTerminator when this is not kCarriageReturn.
         if (c == kCarriageReturn) {
           result.frames.push_back(std::move(buffer_));
+          state_ = State::Idle;
+        } else {
+          result.errors.push_back(FrameError::BadTerminator);
+          if (c == kStartBlock) {  // still starts the next frame, so don't lose it
+            buffer_.clear();
+            state_ = State::InFrame;
+          } else {
+            state_ = State::Idle;
+          }
         }
-        state_ = State::Idle;
         break;
     }
   }
