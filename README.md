@@ -31,7 +31,6 @@ scripts/send.sh localhost 2575   # sends a sample ADT^A01, prints the ACK
 | `tests/` | GoogleTest unit and integration tests |
 | `fuzz/` | libFuzzer targets (`cmake --preset fuzz`) |
 | `docs/design/` | Design docs, one per milestone |
-| `docs/adr/` | Architecture decision records |
 
 ## Roadmap
 

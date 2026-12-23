@@ -14,9 +14,10 @@ inline constexpr char kCarriageReturn = '\x0D';  // CR
 inline constexpr std::size_t kDefaultMaxFrameBytes = std::size_t{1024} * 1024;
 
 enum class FrameError : std::uint8_t {
-  JunkBeforeStart,  // bytes arrived outside a frame (report once per run of junk)
-  FrameTooLarge,    // frame exceeded max_frame_bytes and was dropped
-  BadTerminator,    // 0x1C was not followed by 0x0D
+  JunkBeforeStart,   // bytes arrived outside a frame (report once per run of junk)
+  FrameTooLarge,     // frame exceeded max_frame_bytes and was dropped
+  BadTerminator,     // 0x1C was not followed by 0x0D
+  StartInsideFrame,  // 0x0B arrived before the current frame ended; partial frame dropped
 };
 
 struct FeedResult {
@@ -35,7 +36,13 @@ class FrameDecoder {
   [[nodiscard]] FeedResult feed(std::string_view bytes);
 
  private:
-  // TODO(M0 task 2): state machine state, buffer, and max size go here.
+  enum class State : std::uint8_t { Idle, InFrame, SawFS, Discarding };
+
+  // Members, not locals in feed(): a frame may be split across reads.
+  State state_ = State::Idle;
+  std::string buffer_;          // message bytes of the frame in progress
+  bool junk_reported_ = false;  // current run of junk already reported
+  std::size_t max_frame_bytes_;
 };
 
 // Wraps a message in MLLP framing: 0x0B + message + 0x1C 0x0D.
