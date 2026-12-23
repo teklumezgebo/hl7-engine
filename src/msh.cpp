@@ -1,10 +1,49 @@
 #include "hl7engine/msh.hpp"
 
+#include <vector>
+
 namespace hl7 {
 
-std::optional<MshHeader> parse_msh(std::string_view /*message*/) {
-  // TODO(M0 task 3): parse MSH-1..MSH-12. Write the tests first.
-  return std::nullopt;
+namespace {
+
+std::vector<std::string_view> split(std::string_view text, char separator) {
+  std::vector<std::string_view> parts;
+  std::size_t end = 0;
+  while ((end = text.find(separator)) != std::string_view::npos) {
+    parts.push_back(text.substr(0, end));
+    text.remove_prefix(end + 1);
+  }
+  parts.push_back(text);
+  return parts;
+}
+
+}  // namespace
+
+std::optional<MshHeader> parse_msh(std::string_view message) {
+  const std::string_view segment = message.substr(0, message.find('\r'));
+  if (segment.size() < 4) {
+    return std::nullopt;
+  }
+
+  // MSH-1 is the separator itself, so parts[i] is MSH-(i+1).
+  const char separator = segment[3];
+  const auto parts = split(segment, separator);
+  if (parts.size() < 12) {
+    return std::nullopt;
+  }
+
+  MshHeader header;
+  header.field_separator = separator;
+  header.encoding_characters = parts[1];
+  header.sending_application = parts[2];
+  header.sending_facility = parts[3];
+  header.receiving_application = parts[4];
+  header.receiving_facility = parts[5];
+  header.message_type = parts[8];
+  header.control_id = parts[9];
+  header.processing_id = parts[10];
+  header.version = parts[11];
+  return header;
 }
 
 }  // namespace hl7
