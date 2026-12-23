@@ -147,7 +147,7 @@ TEST(ParseMsh, FieldsAfterVersionAreIgnored) {
 TEST(ParseMsh, RejectsEmptyInput) { EXPECT_FALSE(parse_msh("").has_value()); }
 
 TEST(ParseMsh, RejectsFirstSegmentThatIsNotMsh) {
-  for (const std::string& input : {
+  for (const std::string_view input : {
            "PID|^~\\&|A|B|C|D|||ADT^A01|MSG1|P|2.5.1",  // right shape, wrong name
            "msh|^~\\&|A|B|C|D|||ADT^A01|MSG1|P|2.5.1",  // names are case sensitive
            " MSH|^~\\&|A|B|C|D|||ADT^A01|MSG1|P|2.5.1",
