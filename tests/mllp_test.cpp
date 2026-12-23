@@ -268,7 +268,7 @@ TEST(FrameDecoder, BadTerminatorSplitAcrossReads) {
   EXPECT_EQ(result.errors, (std::vector<FrameError>{FrameError::BadTerminator}));
 }
 
-// ---------- start byte inside a frame (design doc 6.2, open question 3) ----------
+// ---------- start byte inside a frame (design doc 6.2) ----------
 
 TEST(FrameDecoder, StartByteInsideFrameDropsPartialAndStartsFresh) {
   hl7::FrameDecoder decoder;
