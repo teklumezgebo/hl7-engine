@@ -21,8 +21,11 @@ FeedResult FrameDecoder::feed(std::string_view bytes) {
         }
         break;
       case State::InFrame:
-        // TODO(M0 task 2): handle kStartBlock (StartInsideFrame) and the size limit.
-        if (c == kEndBlock) {
+        // TODO(M0 task 2): enforce the size limit.
+        if (c == kStartBlock) {  // sender restarted: drop the partial, start fresh
+          result.errors.push_back(FrameError::StartInsideFrame);
+          buffer_.clear();
+        } else if (c == kEndBlock) {
           state_ = State::SawFS;
         } else {
           buffer_ += c;
