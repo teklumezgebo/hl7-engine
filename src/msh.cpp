@@ -21,14 +21,19 @@ std::vector<std::string_view> split(std::string_view text, char separator) {
 
 std::optional<MshHeader> parse_msh(std::string_view message) {
   const std::string_view segment = message.substr(0, message.find('\r'));
-  if (segment.size() < 4) {
+  if (segment.size() < 4 || !segment.starts_with("MSH")) {
     return std::nullopt;
   }
 
   // MSH-1 is the separator itself, so parts[i] is MSH-(i+1).
   const char separator = segment[3];
-  const auto parts = split(segment, separator);
+  auto parts = split(segment, separator);
   if (parts.size() < 12) {
+    parts.resize(12);  // fields missing from the end count as empty
+  }
+
+  // An ACK can't be built without MSH-2, MSH-9 and MSH-10.
+  if (parts[1].empty() || parts[8].empty() || parts[9].empty()) {
     return std::nullopt;
   }
 
