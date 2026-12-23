@@ -58,7 +58,8 @@ hl7_defaults(hl7-engine)
 
 enable_testing()
 add_executable(hl7engine_tests
-  tests/mllp_test.cpp)
+  tests/mllp_test.cpp
+  tests/msh_test.cpp)
 target_link_libraries(hl7engine_tests PRIVATE hl7engine_core GTest::gtest_main)
 target_compile_options(hl7engine_tests PRIVATE ${HL7_WARNINGS})  # no clang-tidy on test macros
 include(GoogleTest)
