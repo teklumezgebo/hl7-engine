@@ -4,7 +4,7 @@
 
 namespace hl7 {
 
-FrameDecoder::FrameDecoder(std::size_t /*max_frame_bytes*/) {}
+FrameDecoder::FrameDecoder(std::size_t max_frame_bytes) : max_frame_bytes_(max_frame_bytes) {}
 
 FeedResult FrameDecoder::feed(std::string_view bytes) {
   FeedResult result;
@@ -21,12 +21,14 @@ FeedResult FrameDecoder::feed(std::string_view bytes) {
         }
         break;
       case State::InFrame:
-        // TODO(M0 task 2): enforce the size limit.
         if (c == kStartBlock) {  // sender restarted: drop the partial, start fresh
           result.errors.push_back(FrameError::StartInsideFrame);
           buffer_.clear();
         } else if (c == kEndBlock) {
           state_ = State::SawFS;
+        } else if (buffer_.size() >= max_frame_bytes_) {
+          result.errors.push_back(FrameError::FrameTooLarge);
+          state_ = State::Discarding;
         } else {
           buffer_ += c;
         }
@@ -43,6 +45,12 @@ FeedResult FrameDecoder::feed(std::string_view bytes) {
           } else {
             state_ = State::Idle;
           }
+        }
+        break;
+      case State::Discarding:  // rest of an oversized frame: already reported, not junk
+        if (c == kStartBlock) {
+          buffer_.clear();
+          state_ = State::InFrame;
         }
         break;
     }

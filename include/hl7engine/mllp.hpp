@@ -36,13 +36,13 @@ class FrameDecoder {
   [[nodiscard]] FeedResult feed(std::string_view bytes);
 
  private:
-  enum class State : std::uint8_t { Idle, InFrame, SawFS };
+  enum class State : std::uint8_t { Idle, InFrame, SawFS, Discarding };
 
   // Members, not locals in feed(): a frame may be split across reads.
   State state_ = State::Idle;
   std::string buffer_;          // message bytes of the frame in progress
   bool junk_reported_ = false;  // current run of junk already reported
-  // TODO(M0 task 2): store max_frame_bytes and add Discarding for the size limit.
+  std::size_t max_frame_bytes_;
 };
 
 // Wraps a message in MLLP framing: 0x0B + message + 0x1C 0x0D.
