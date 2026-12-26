@@ -4,9 +4,11 @@
 
 #include "hl7engine/journal.hpp"
 
+#include <fcntl.h>
 #include <gtest/gtest.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <cerrno>
@@ -19,6 +21,7 @@
 #include <functional>
 #include <iterator>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -36,14 +39,21 @@ namespace {
 
 // What the stand-in durable_sync below does. Reset before every test.
 std::atomic<int> sync_calls = 0;
+std::atomic<ino_t> synced_folder = 0;  // which folder was last synced, 0 if none
+std::atomic<int> synced_fd = -1;       // the last thing synced
 std::function<void()> on_sync;
 
 }  // namespace
 
 // Replaces the real durable_sync in this test program: the linker uses this one and never pulls
 // the library's copy in. Tests can then see when a sync happens and make it fail.
-void hl7::durable_sync(int /*fd*/) {
+void hl7::durable_sync(int fd) {
   ++sync_calls;
+  synced_fd = fd;
+  struct stat info = {};
+  if (::fstat(fd, &info) == 0 && S_ISDIR(info.st_mode)) {
+    synced_folder = info.st_ino;
+  }
   if (on_sync) {
     on_sync();
   }
@@ -97,6 +107,7 @@ class JournalTest : public testing::Test {
  protected:
   void SetUp() override {
     sync_calls = 0;
+    synced_folder = 0;
     on_sync = nullptr;
     std::string pattern = testing::TempDir() + "/hl7_journal_XXXXXX";
     ASSERT_NE(::mkdtemp(pattern.data()), nullptr);
@@ -254,6 +265,25 @@ TEST_F(JournalTest, CreatesTheFileReadableOnlyByItsOwner) {
   EXPECT_EQ(info.st_mode & 0777, 0600U);
 }
 
+// Syncing a file doesn't save its name in the folder. Without this, a power cut soon after the
+// journal is created could lose the whole file.
+TEST_F(JournalTest, OpeningSyncsTheFolder) {
+  struct stat folder = {};
+  ASSERT_EQ(::stat(dir_.c_str(), &folder), 0);
+  const Journal journal(path_);
+  EXPECT_EQ(synced_folder, folder.st_ino);
+}
+
+TEST_F(JournalTest, OpeningSyncsTheFolderForABareFileName) {
+  struct stat folder = {};
+  ASSERT_EQ(::stat(dir_.c_str(), &folder), 0);
+  const auto old_folder = std::filesystem::current_path();
+  std::filesystem::current_path(dir_);
+  EXPECT_NO_THROW(Journal("journal.jsonl"));
+  std::filesystem::current_path(old_folder);
+  EXPECT_EQ(synced_folder, folder.st_ino);
+}
+
 TEST_F(JournalTest, EmptyFileStartsAtOne) {
   write_file("");
   Journal journal(path_);
@@ -351,6 +381,27 @@ TEST_F(JournalTest, CompleteLastLineWithoutNewlineIsKept) {
   EXPECT_EQ(saved[2].at("control_id"), "NEW");
 }
 
+// A crash can only damage the last line. Anything more needs a person to look at it, so the
+// journal refuses to open and leaves the file alone.
+TEST_F(JournalTest, DamageBeforeTheLastLineIsNotDeleted) {
+  const std::string damaged = line(kRecord1) + "damaged\n" + R"({"seq":3,"rec)";
+  write_file(damaged);
+  EXPECT_THROW(Journal{path_}, std::runtime_error);
+  EXPECT_EQ(read_file(), damaged);
+}
+
+// If the old records can't be read, starting again at 1 would reuse their numbers.
+TEST_F(JournalTest, ThrowsIfTheOldRecordsCannotBeRead) {
+  if (::geteuid() == 0) {
+    GTEST_SKIP() << "root can read everything";
+  }
+  write_file(line(kRecord1));
+  std::filesystem::permissions(path_, std::filesystem::perms::owner_write);
+  EXPECT_THROW(Journal{path_}, std::system_error);
+  std::filesystem::permissions(path_, std::filesystem::perms::owner_all);
+  EXPECT_EQ(read_file(), line(kRecord1));
+}
+
 // ---------- safely on disk before returning ----------
 
 TEST_F(JournalTest, SyncsTheWholeRecordBeforeReturning) {
@@ -395,6 +446,31 @@ TEST_F(JournalTest, FailedSyncThrowsAndLeavesNoTrace) {
 
   EXPECT_EQ(journal.append(entry("MSG2")), 2U);
   EXPECT_EQ(records().size(), 2U);
+}
+
+// If the broken line can't be removed, a later record would be glued to it. So nothing more is
+// saved until a restart, when recovery cleans up.
+TEST_F(JournalTest, RefusesToSaveAfterAFailedRepair) {
+  Journal journal(path_);
+  journal.append(entry("MSG1"));
+
+  // Swap the journal's file for a read-only one, so removing the failed record fails too.
+  int real_file = -1;
+  on_sync = [&] {
+    real_file = ::dup(synced_fd);
+    const int read_only = ::open("/dev/null", O_RDONLY);
+    ::dup2(read_only, synced_fd);
+    ::close(read_only);
+    throw std::system_error(EIO, std::generic_category(), "test");
+  };
+  EXPECT_THROW(journal.append(entry("LOST")), std::system_error);
+  on_sync = nullptr;
+  ::dup2(real_file, synced_fd);  // the file works again, but the failed record is still in it
+  ::close(real_file);
+
+  const std::string before = read_file();
+  EXPECT_THROW(journal.append(entry("MSG2")), std::system_error);
+  EXPECT_EQ(read_file(), before);
 }
 
 // ---------- many threads ----------
