@@ -249,7 +249,7 @@ TEST_F(JournalTest, OtherFieldsThatAreNotUtf8DoNotStopTheSave) {
 
 TEST_F(JournalTest, CreatesTheFileReadableOnlyByItsOwner) {
   const Journal journal(path_);
-  struct stat info{};
+  struct stat info = {};
   ASSERT_EQ(::stat(path_.c_str(), &info), 0);
   EXPECT_EQ(info.st_mode & 0777, 0600U);
 }
