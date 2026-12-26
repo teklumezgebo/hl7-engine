@@ -2,7 +2,10 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <string_view>
+
+#include "hl7engine/unique_fd.hpp"
 
 namespace hl7 {
 
@@ -19,6 +22,8 @@ class Journal {
  public:
   // Opens or creates the file. Recovers from a crash: truncates a torn final line
   // and continues the sequence number from the last good record.
+  // Throws std::system_error if the file can't be opened, read or repaired, and
+  // std::runtime_error if it is damaged in a way a crash can't explain.
   explicit Journal(const std::filesystem::path& path);
 
   Journal(const Journal&) = delete;
@@ -29,11 +34,14 @@ class Journal {
   // Appends one record and makes it durable (durable_sync) before returning.
   // Thread-safe. Returns the record's sequence number.
   // Throws std::system_error if the write or sync fails: the caller must NOT ack.
+  // A failed record is removed from the file. If that fails too, every later append throws.
   std::uint64_t append(const JournalEntry& entry);
 
  private:
-  // TODO(M0 task 5): mutex, file descriptor, next sequence number.
-  // Hold the fd in an RAII UniqueFd so no destructor is needed here (rule of zero).
+  std::mutex mutex_;  // one append at a time: guards everything below
+  UniqueFd fd_;
+  std::uint64_t next_seq_;
+  bool broken_ = false;  // a failed record could not be removed from the file
 };
 
 }  // namespace hl7

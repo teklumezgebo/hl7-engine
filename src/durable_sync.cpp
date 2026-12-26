@@ -12,7 +12,7 @@ void durable_sync(int fd) {
 #ifdef __APPLE__
   const int rc = ::fcntl(fd, F_FULLFSYNC);
 #else
-  const int rc = ::fdatasync(fd);
+  const int rc = ::fsync(fd);
 #endif
   if (rc == -1) {
     throw std::system_error(errno, std::generic_category(), "durable_sync");
