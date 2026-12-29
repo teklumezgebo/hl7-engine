@@ -17,6 +17,7 @@
 #include <format>
 #include <initializer_list>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -37,6 +38,9 @@ using std::chrono::system_clock;
 
 // --- Logging ----------------------------------------------------------------------------------
 
+// Longer values are cut in the log, so a sender can't fill it with one huge control ID.
+constexpr std::size_t kMaxLoggedValue = 64;
+
 // One key=value line per event. Never pass message contents: they hold patient data.
 void log(std::string_view level, std::string_view event,
          std::initializer_list<std::pair<std::string_view, std::string_view>> fields) {
@@ -48,7 +52,7 @@ void log(std::string_view level, std::string_view event,
     line += ' ';
     line += key;
     line += '=';
-    for (const char c : value) {
+    for (const char c : value.substr(0, kMaxLoggedValue)) {
       // Some values come from the sender. Keep them from adding fields or lines of their own.
       line += (c > ' ' && c <= '~' && c != '=') ? c : '_';
     }
@@ -232,8 +236,15 @@ void serve(int fd, std::string_view peer, const Options& options, hl7::Journal& 
       throw std::system_error(errno, std::generic_category(), "read");
     }
     const auto result = decoder.feed({buffer.data(), static_cast<std::size_t>(count)});
+    // One line per reason, not per error: a single read can hold thousands of errors, and a log
+    // that fills the disk would stop the journal too.
+    std::map<hl7::FrameError, std::size_t> error_counts;
     for (const hl7::FrameError error : result.errors) {
-      log("warn", "bad_frame", {{"peer", peer}, {"reason", describe(error)}});
+      ++error_counts[error];
+    }
+    for (const auto& [error, times] : error_counts) {
+      log("warn", "bad_frame",
+          {{"peer", peer}, {"reason", describe(error)}, {"count", std::to_string(times)}});
     }
     for (const std::string& message : result.frames) {
       hl7::write_all(fd, hl7::frame(handle_message(message, peer, journal)));

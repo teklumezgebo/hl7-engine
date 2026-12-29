@@ -106,6 +106,19 @@ TEST(ParseMsh, WorksWithAndWithoutTrailingCarriageReturn) {
 }
 
 // A short MSH must not borrow its missing fields from the segment after it.
+// Some senders end lines with \n or \r\n instead of \r (issue #6).
+TEST(ParseMsh, NewlineAlsoEndsTheFirstSegment) {
+  for (const std::string ending : {"\n", "\r\n"}) {
+    const auto header =
+        hl7::parse_msh("MSH|^~\\&|REGSYS|HOSP|EHR|HOSP|20261228||ADT^A01|MSG1|P|2.5.1" + ending +
+                       "PID|1||1001||Silva^Ana" + ending);
+    ASSERT_TRUE(header);
+    EXPECT_EQ(header->version, "2.5.1");
+  }
+  // Without its message type and control ID, it is unusable. They must not come from PID.
+  EXPECT_FALSE(hl7::parse_msh("MSH|^~\\&|REGSYS|20261228\nPID|1||1001||Silva^Ana|Costa^Maria"));
+}
+
 TEST(ParseMsh, DoesNotReadFieldsFromLaterSegments) {
   EXPECT_FALSE(parse_msh("MSH|^~\\&|A|B|C|D\rPID|1|2|3|4|5|6|7|8|9|10|11|12\r").has_value());
 }

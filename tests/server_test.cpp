@@ -1,4 +1,5 @@
-// Tests for the TCP server (issue #1, M0 task 6), plus the end-to-end part of issue #5.
+// Tests for the TCP server (issue #1, M0 task 6), plus the end-to-end part of issue #5 and the
+// bad input and logging tests of issue #6.
 // Each test starts the real hl7-engine program and talks to it over TCP. Design doc: section 6.
 // To work through them one at a time while implementing:
 //   ctest --preset dev -R ServerTest.AcceptsAMessage
@@ -25,6 +26,7 @@
 #include <iterator>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <random>
 #include <regex>
 #include <set>
 #include <string>
@@ -154,6 +156,18 @@ class Server {
 
   [[nodiscard]] std::string log() const { return read_file(log_path_); }
 
+  // Waits until `text` is in the log. Only needed for events that no ACK follows.
+  [[nodiscard]] bool logs(const std::string& text) const {
+    const auto deadline = std::chrono::steady_clock::now() + kTimeout;
+    while (log().find(text) == std::string::npos) {
+      if (std::chrono::steady_clock::now() > deadline) {
+        return false;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return true;
+  }
+
  private:
   std::filesystem::path log_path_;
   pid_t pid_ = -1;
@@ -218,8 +232,8 @@ class Client {
   }
   void send(const std::string& text) const { send_bytes(hl7::frame(text)); }
 
-  // The next ACK, or nothing if the server closed the connection or stayed silent.
-  std::optional<Ack> read_ack() {
+  // The next reply's text, or nothing if the server closed the connection or stayed silent.
+  std::optional<std::string> read_reply() {
     while (frames_.empty()) {
       char buffer[4096];
       const ssize_t count = ::read(fd_, buffer, sizeof buffer);
@@ -231,8 +245,18 @@ class Client {
       EXPECT_TRUE(result.errors.empty()) << "the reply isn't framed correctly";
       frames_.insert(frames_.end(), result.frames.begin(), result.frames.end());
     }
-    const auto segments = split(frames_.front(), '\r');
+    std::string reply = std::move(frames_.front());
     frames_.pop_front();
+    return reply;
+  }
+
+  // The next ACK, split into fields.
+  std::optional<Ack> read_ack() {
+    const auto reply = read_reply();
+    if (!reply) {
+      return std::nullopt;
+    }
+    const auto segments = split(*reply, '\r');
     if (segments.size() < 2) {
       ADD_FAILURE() << "the ACK has no MSA segment";
       return std::nullopt;
@@ -276,6 +300,14 @@ void expect_accepted(Client& client, const std::string& control_id) {
   expect_ack(client.read_ack(), "AA", control_id);
 }
 
+std::size_t count_of(const std::string& text, const std::string& part) {
+  std::size_t count = 0;
+  for (std::size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + 1)) {
+    ++count;
+  }
+  return count;
+}
+
 // Gives every test its own empty folder, deleted afterwards.
 class ServerTest : public testing::Test {
  protected:
@@ -292,7 +324,7 @@ class ServerTest : public testing::Test {
       server_->kill();
     }
     if (HasFailure() && server_) {
-      std::cerr << "server log:\n" << server_->log();
+      std::cerr << "server log:\n" << server_->log().substr(0, 5000) << "\n";
     }
     server_.reset();
     if (!dir_.empty()) {
@@ -658,6 +690,234 @@ TEST_F(ServerTest, BadFlagsExitWithAUsageMessage) {
     EXPECT_NE(server.log().find("usage: hl7-engine"), std::string::npos) << server.log();
   }
   EXPECT_FALSE(std::filesystem::exists(dir_ / "data"));  // it stopped before touching the disk
+}
+
+// --- Bad input (issue #6) ---------------------------------------------------------------------
+// Each test sends something bad, then a good message on the same connection.
+
+TEST_F(ServerTest, JunkIsDroppedAndWarnedAboutOnce) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  Client client(port_);
+  client.send_bytes("GET / HTTP/1.1\r\nHost: hospital\r\n\r\n");
+  ASSERT_NO_FATAL_FAILURE(expect_accepted(client, "MSG1"));
+  EXPECT_EQ(count_of(server_->log(), "level=warn event=bad_frame"), 1U);
+  EXPECT_EQ(count_of(server_->log(), "reason=junk_before_start"), 1U);
+  EXPECT_EQ(records().size(), 1U);
+}
+
+TEST_F(ServerTest, OversizedFrameIsDroppedAndWarnedAboutOnce) {
+  ASSERT_NO_FATAL_FAILURE(start({"--max-frame-bytes", "1000"}));
+  Client client(port_);
+  client.send(message("BIG", std::string(100'000, 'x')));  // takes the server several reads
+  ASSERT_NO_FATAL_FAILURE(expect_accepted(client, "MSG1"));
+  EXPECT_EQ(count_of(server_->log(), "level=warn event=bad_frame"), 1U);
+  EXPECT_EQ(count_of(server_->log(), "reason=frame_too_large"), 1U);
+  EXPECT_EQ(records().size(), 1U);
+}
+
+TEST_F(ServerTest, FrameWithABadEndingIsDroppedAndWarnedAbout) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  Client client(port_);
+  client.send_bytes("\x0B" + message("BAD") + "\x1C");  // the final \r is missing
+  ASSERT_NO_FATAL_FAILURE(expect_accepted(client, "MSG1"));
+  EXPECT_EQ(count_of(server_->log(), "level=warn event=bad_frame"), 1U);
+  EXPECT_EQ(count_of(server_->log(), "reason=bad_terminator"), 1U);
+  EXPECT_EQ(records().size(), 1U);
+}
+
+TEST_F(ServerTest, FrameThatStartsOverIsDroppedAndWarnedAbout) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  Client client(port_);
+  client.send_bytes("\x0BMSH|^~\\&|REGSYS");  // cut off, then a new message starts
+  ASSERT_NO_FATAL_FAILURE(expect_accepted(client, "MSG1"));
+  EXPECT_EQ(count_of(server_->log(), "level=warn event=bad_frame"), 1U);
+  EXPECT_EQ(count_of(server_->log(), "reason=start_inside_frame"), 1U);
+  EXPECT_EQ(records().size(), 1U);
+}
+
+TEST_F(ServerTest, LeavingPartwayDropsTheMessageAndEndsTheConnection) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  Client client(port_);
+  const std::string peer = client.own_address();
+  client.send_bytes("\x0B" + message("PARTIAL"));  // everything but the ending
+  client.close();
+  EXPECT_TRUE(server_->logs("level=info event=disconnected peer=" + peer));
+  EXPECT_TRUE(records().empty());
+
+  Client next(port_);
+  expect_accepted(next, "MSG1");
+}
+
+TEST_F(ServerTest, MessageStaysSavedWhenItsSenderLeavesBeforeTheAck) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  Client leaver(port_);
+  leaver.send(message("LEFT"));
+  leaver.close();
+  ASSERT_TRUE(server_->logs("event=message_accepted"));
+
+  Client next(port_);
+  ASSERT_NO_FATAL_FAILURE(expect_accepted(next, "MSG1"));
+  const auto saved = records();
+  ASSERT_EQ(saved.size(), 2U);
+  EXPECT_EQ(saved[0]["raw"], message("LEFT"));
+}
+
+TEST_F(ServerTest, ErrorOnOneConnectionIsLoggedAndTheOthersKeepGoing) {
+  constexpr rlim_t kLimit = 8192;
+  ASSERT_NO_FATAL_FAILURE(start({}, kLimit));
+  Client steady(port_);
+  ASSERT_NO_FATAL_FAILURE(expect_accepted(steady, "BEFORE"));
+
+  Client unlucky(port_);
+  const std::string peer = unlucky.own_address();
+  unlucky.send(message("BIG", std::string(2 * kLimit, 'x')));  // can't be saved
+  EXPECT_FALSE(unlucky.read_ack());
+  EXPECT_TRUE(server_->logs("level=error event=connection_failed peer=" + peer));
+
+  expect_accepted(steady, "AFTER");  // a connection that was already open
+}
+
+// One sender's mistakes must not fill the disk: then nobody's messages could be saved.
+TEST_F(ServerTest, ManyBadFramesDoNotFloodTheLog) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  constexpr std::size_t kStarts = 200'000;
+  Client client(port_);
+  client.send_bytes(std::string(kStarts, '\x0B'));  // each one drops the frame before it
+  ASSERT_NO_FATAL_FAILURE(expect_accepted(client, "MSG1"));
+
+  const std::string log = server_->log();
+  ASSERT_LT(log.size(), kStarts) << "more log than the sender sent";
+  // Lines are combined, but every bad frame is still counted.
+  const std::regex counted("event=bad_frame [^\n]*reason=start_inside_frame count=([0-9]+)");
+  std::size_t total = 0;
+  for (std::sregex_iterator it(log.begin(), log.end(), counted), end; it != end; ++it) {
+    total += std::stoul((*it)[1]);
+  }
+  EXPECT_EQ(total, kStarts);
+}
+
+// The seed is fixed, so a failure happens again on the next run.
+TEST_F(ServerTest, RandomBytesNeverStopTheServer) {
+  ASSERT_NO_FATAL_FAILURE(start({"--max-frame-bytes", "500"}));
+  std::mt19937 random(6);  // NOLINT: the same numbers every time, on purpose
+  const auto pick = [&random](std::size_t limit) { return random() % limit; };
+  const std::string special = "\x0B\x1C\r\n|^~\\&";
+
+  for (int round = 0; round < 50; ++round) {
+    std::string bytes;
+    if (round % 2 == 0) {  // noise, with plenty of the bytes that mean something
+      for (int i = 0; i < 2000; ++i) {
+        bytes += pick(4) == 0 ? special[pick(special.size())] : static_cast<char>(pick(256));
+      }
+    } else {  // good messages with a few bytes changed
+      for (int i = 0; i < 10; ++i) {
+        std::string damaged = hl7::frame(message("DAMAGED"));
+        for (int change = 0; change < 3; ++change) {
+          damaged[pick(damaged.size())] = special[pick(special.size())];
+        }
+        bytes += damaged;
+      }
+    }
+    Client client(port_);
+    client.send_bytes(bytes);
+    if (round % 5 == 0) {
+      continue;  // leave without reading anything
+    }
+    // A start byte always begins a new message, so this one must get through.
+    const std::string last = "LAST" + std::to_string(round);
+    client.send(message(last));
+    std::optional<std::string> reply;
+    do {
+      reply = client.read_reply();
+      ASSERT_TRUE(reply) << "no ACK for the good message in round " << round;
+    } while (reply->find("MSA|AA|" + last + "\r") == std::string::npos);
+  }
+}
+
+// --- The log (issue #6) -----------------------------------------------------------------------
+
+TEST_F(ServerTest, AcceptedMessageIsLoggedWithItsDetails) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  Client client(port_);
+  ASSERT_NO_FATAL_FAILURE(expect_accepted(client, "MSG1"));
+  const std::string expected =
+      "level=info event=message_accepted peer=" + client.own_address() +
+      " control_id=MSG1 type=ADT^A01 bytes=" + std::to_string(message("MSG1").size()) +
+      " seq=1 sync_ms=";
+  EXPECT_EQ(count_of(server_->log(), expected), 1U) << server_->log();
+}
+
+// Causes every event a sender can cause. Nothing the sender wrote may show up, except the control
+// ID and message type of an accepted message.
+TEST_F(ServerTest, LogHasOneLinePerEventAndNoPatientData) {
+  constexpr rlim_t kLimit = 8192;
+  ASSERT_NO_FATAL_FAILURE(
+      start({"--idle-timeout-seconds", "1", "--max-frame-bytes", "50000"}, kLimit));
+  const std::string patient = "PID|1||1001||Silva^Ana\r";
+  Client client(port_);
+  client.send_bytes(patient);                              // junk
+  client.send_bytes("\x0B" + patient);                     // starts over
+  client.send_bytes("\x0B" + patient + "\x1C");            // bad ending
+  client.send(message("HUGE", std::string(60'000, 'x')));  // too large
+  client.send(patient);                                    // rejected
+  ASSERT_NO_FATAL_FAILURE(expect_ack(client.read_ack(), "AR", ""));
+  ASSERT_NO_FATAL_FAILURE(expect_accepted(client, "MSG1"));
+  client.send(message("BIG", std::string(2 * kLimit, 'x')));  // can't be saved
+  EXPECT_FALSE(client.read_ack());
+  Client quiet(port_);
+  quiet.send_bytes("\x0B" + patient);  // goes quiet partway
+  EXPECT_FALSE(quiet.read_ack());
+  Client leaver(port_);
+  leaver.close();
+  EXPECT_TRUE(server_->logs("event=disconnected"));
+
+  const std::string log = server_->log();
+  for (const std::string event :
+       {"listening", "connected", "message_accepted", "message_rejected", "bad_frame",
+        "connection_failed", "idle_timeout", "disconnected"}) {
+    EXPECT_NE(log.find(" event=" + event + " "), std::string::npos) << event << " is missing";
+  }
+  for (const std::string secret : {"Silva", "Ana", "1001", "PID", "REGSYS", "xxx"}) {
+    EXPECT_EQ(log.find(secret), std::string::npos) << secret << " is in the log";
+  }
+  const std::regex line("level=(info|warn|error) event=[a-z_]+( [a-z_]+=[^ =]+)+");
+  for (const std::string& text : split(log, '\n')) {
+    EXPECT_TRUE(text.empty() || std::regex_match(text, line)) << text;
+  }
+}
+
+// Some senders end lines with \n instead of \r. If the header has fields missing too, the next
+// line's fields must not be taken for the message type and control ID, which are logged.
+TEST_F(ServerTest, PatientDataAfterANewlineIsNotLogged) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  Client client(port_);
+  client.send("MSH|^~\\&|REGSYS|20261228\nPID|1||1001||Silva^Ana|Costa^Maria|19800115\n");
+  EXPECT_TRUE(client.read_reply());
+  const std::string log = server_->log();
+  EXPECT_EQ(log.find("Silva"), std::string::npos) << log;
+  EXPECT_EQ(log.find("Costa"), std::string::npos) << log;
+}
+
+TEST_F(ServerTest, SenderCannotAddLinesOrFieldsToTheLog) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  Client client(port_);
+  const std::string id = "X seq=99\tlevel=error";
+  client.send(message(id));
+  ASSERT_NO_FATAL_FAILURE(expect_ack(client.read_ack(), "AA", id));  // the ACK keeps it exactly
+  const std::string log = server_->log();
+  EXPECT_EQ(count_of(log, "seq=99"), 0U) << log;
+  EXPECT_EQ(count_of(log, "level=error"), 0U) << log;
+}
+
+TEST_F(ServerTest, VeryLongControlIdIsCutShortInTheLog) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  Client client(port_);
+  const std::string id(5000, 'A');
+  client.send(message(id));
+  ASSERT_NO_FATAL_FAILURE(expect_ack(client.read_ack(), "AA", id));  // the ACK keeps all of it
+  const std::string log = server_->log();
+  EXPECT_NE(log.find("control_id=" + std::string(64, 'A')), std::string::npos);
+  EXPECT_EQ(log.find(std::string(65, 'A')), std::string::npos) << "more than 64 characters";
 }
 
 }  // namespace
