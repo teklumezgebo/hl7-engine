@@ -7,4 +7,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Added
 - Repository skeleton: CMake build, presets, CI, sanitizers, GoogleTest, fuzz target scaffold.
+- MLLP frame decoder that handles split and batched reads, and recovers after bad frames.
+- MSH parser that reads the delimiters from each message.
+- ACK builder: `AA` for saved messages, `AR` for unreadable ones.
+- Durable journal in JSON Lines format. Messages are on disk before they are accepted, and a line torn by a crash is repaired on startup.
+- TCP server with one thread per connection, an idle timeout, and flags for the address, journal, message size and timeout.
+- Logs without message contents, with limits so a sender can't flood them.
 - `durable_sync()` with macOS `F_FULLFSYNC` / Linux `fsync`.
