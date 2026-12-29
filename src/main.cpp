@@ -37,6 +37,9 @@ using std::chrono::system_clock;
 
 // --- Logging ----------------------------------------------------------------------------------
 
+// Longer values are cut in the log, so a sender can't fill it with one huge control ID.
+constexpr std::size_t kMaxLoggedValue = 64;
+
 // One key=value line per event. Never pass message contents: they hold patient data.
 void log(std::string_view level, std::string_view event,
          std::initializer_list<std::pair<std::string_view, std::string_view>> fields) {
@@ -48,7 +51,7 @@ void log(std::string_view level, std::string_view event,
     line += ' ';
     line += key;
     line += '=';
-    for (const char c : value) {
+    for (const char c : value.substr(0, kMaxLoggedValue)) {
       // Some values come from the sender. Keep them from adding fields or lines of their own.
       line += (c > ' ' && c <= '~' && c != '=') ? c : '_';
     }
