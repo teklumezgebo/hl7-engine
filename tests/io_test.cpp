@@ -81,6 +81,7 @@ TEST(UniqueFd, MovedFromObjectDoesNotCloseAReusedNumber) {
     UniqueFd from(raw);
     {
       const UniqueFd to(std::move(from));
+      EXPECT_EQ(to.get(), raw);
     }
     const int other = open_something();
     ASSERT_EQ(::dup2(other, raw), raw);  // now `raw` belongs to someone else
