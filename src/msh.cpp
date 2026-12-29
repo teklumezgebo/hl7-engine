@@ -20,7 +20,9 @@ std::vector<std::string_view> split(std::string_view text, char separator) {
 }  // namespace
 
 std::optional<MshHeader> parse_msh(std::string_view message) {
-  const std::string_view segment = message.substr(0, message.find('\r'));
+  // HL7 ends lines with \r, but some senders use \n. Without stopping there too, patient data from
+  // the next line could be taken for header fields, and those are logged.
+  const std::string_view segment = message.substr(0, message.find_first_of("\r\n"));
   if (segment.size() < 4 || !segment.starts_with("MSH")) {
     return std::nullopt;
   }
