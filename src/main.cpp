@@ -17,6 +17,7 @@
 #include <format>
 #include <initializer_list>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -235,8 +236,15 @@ void serve(int fd, std::string_view peer, const Options& options, hl7::Journal& 
       throw std::system_error(errno, std::generic_category(), "read");
     }
     const auto result = decoder.feed({buffer.data(), static_cast<std::size_t>(count)});
+    // One line per reason, not per error: a single read can hold thousands of errors, and a log
+    // that fills the disk would stop the journal too.
+    std::map<hl7::FrameError, std::size_t> error_counts;
     for (const hl7::FrameError error : result.errors) {
-      log("warn", "bad_frame", {{"peer", peer}, {"reason", describe(error)}});
+      ++error_counts[error];
+    }
+    for (const auto& [error, times] : error_counts) {
+      log("warn", "bad_frame",
+          {{"peer", peer}, {"reason", describe(error)}, {"count", std::to_string(times)}});
     }
     for (const std::string& message : result.frames) {
       hl7::write_all(fd, hl7::frame(handle_message(message, peer, journal)));
