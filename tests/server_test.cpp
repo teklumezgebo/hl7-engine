@@ -607,6 +607,20 @@ TEST_F(ServerTest, PortInUseIsAnError) {
   EXPECT_NE(second.log().find("level=error"), std::string::npos) << second.log();
 }
 
+// The first copy may be halfway through a record. To a second copy, that looks like a torn line.
+TEST_F(ServerTest, SecondCopyLeavesTheJournalAlone) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  const std::filesystem::path folder = dir_ / "second";
+  std::filesystem::create_directory(folder);
+  const std::string half_written = R"({"seq":1,"received_at":"2026)";
+  std::ofstream(folder / "journal.jsonl", std::ios::binary) << half_written;
+
+  Server second(folder, {"--listen", "127.0.0.1:" + std::to_string(port_), "--journal",
+                         (folder / "journal.jsonl").string()});
+  ASSERT_TRUE(second.exit_code()) << "it should exit by itself";
+  EXPECT_EQ(read_file(folder / "journal.jsonl"), half_written);
+}
+
 TEST_F(ServerTest, BadFlagsExitWithAUsageMessage) {
   const std::vector<std::vector<std::string>> cases = {
       {"--listen", "nonsense"},

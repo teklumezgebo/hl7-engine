@@ -15,7 +15,7 @@ cmake --build --preset dev  # build
 ctest --preset dev          # run tests
 ```
 
-Once the server exists (M0 task 6):
+Run the server, then send it a message from another terminal:
 
 ```bash
 ./build/dev/hl7-engine --listen 0.0.0.0:2575 --journal ./data/journal.jsonl
