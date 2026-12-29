@@ -12,6 +12,7 @@
 #include <system_error>
 
 #include "hl7engine/durable_sync.hpp"
+#include "hl7engine/write_all.hpp"
 
 namespace hl7 {
 
@@ -26,20 +27,6 @@ int open_for_append(const std::filesystem::path& path) {
     throw std::system_error(errno, std::generic_category(), "open journal");
   }
   return fd;
-}
-
-// write() may accept only part of the data, so keep going until all of it is written.
-void write_all(int fd, std::string_view data) {
-  while (!data.empty()) {
-    const ssize_t written = ::write(fd, data.data(), data.size());
-    if (written == -1) {
-      if (errno == EINTR) {
-        continue;  // interrupted by a signal before writing anything
-      }
-      throw std::system_error(errno, std::generic_category(), "write journal");
-    }
-    data.remove_prefix(static_cast<std::size_t>(written));
-  }
 }
 
 bool is_utf8(std::string_view text) {

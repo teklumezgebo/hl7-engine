@@ -46,7 +46,8 @@ add_library(hl7engine_core
   src/durable_sync.cpp
   src/journal.cpp
   src/mllp.cpp
-  src/msh.cpp)
+  src/msh.cpp
+  src/write_all.cpp)
 target_include_directories(hl7engine_core PUBLIC include)
 target_link_libraries(hl7engine_core PUBLIC nlohmann_json::nlohmann_json)
 hl7_defaults(hl7engine_core)
@@ -59,11 +60,16 @@ hl7_defaults(hl7-engine)
 enable_testing()
 add_executable(hl7engine_tests
   tests/ack_test.cpp
+  tests/io_test.cpp
   tests/journal_test.cpp
   tests/mllp_test.cpp
-  tests/msh_test.cpp)
+  tests/msh_test.cpp
+  tests/server_test.cpp)
 target_link_libraries(hl7engine_tests PRIVATE hl7engine_core GTest::gtest_main)
 target_compile_options(hl7engine_tests PRIVATE ${HL7_WARNINGS})  # no clang-tidy on test macros
+# server_test.cpp starts the real program.
+add_dependencies(hl7engine_tests hl7-engine)
+target_compile_definitions(hl7engine_tests PRIVATE HL7_ENGINE_PATH="$<TARGET_FILE:hl7-engine>")
 include(GoogleTest)
 gtest_discover_tests(hl7engine_tests)
 
