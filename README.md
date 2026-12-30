@@ -2,7 +2,7 @@
 
 A fault-tolerant HL7 v2 interface engine in C++20. It receives HL7 v2 messages over MLLP/TCP, stores each one durably before acknowledging it, and (in later milestones) translates them to FHIR and delivers them with retries.
 
-> **Status:** M0 done (MLLP receiver, see [docs/design/M0.md](docs/design/M0.md)). Next: M1, the full HL7 v2 parser.
+> **Status:** M0 done (MLLP receiver, see [docs/design/M0.md](docs/design/M0.md)). Next: M1, the full HL7 v2 parser (see [docs/design/M1.md](docs/design/M1.md)).
 > Uses synthetic data only. Never point this at real patient data.
 
 ## Quick start
