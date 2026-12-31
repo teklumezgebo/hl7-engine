@@ -44,6 +44,7 @@ endfunction()
 add_library(hl7engine_core
   src/ack.cpp
   src/durable_sync.cpp
+  src/escape.cpp
   src/journal.cpp
   src/message.cpp
   src/mllp.cpp
@@ -61,6 +62,7 @@ hl7_defaults(hl7-engine)
 enable_testing()
 add_executable(hl7engine_tests
   tests/ack_test.cpp
+  tests/escape_test.cpp
   tests/io_test.cpp
   tests/journal_test.cpp
   tests/message_test.cpp

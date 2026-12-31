@@ -134,13 +134,16 @@ std::optional<Message> Message::parse(std::string text) {
   }
 
   Message message;
-  message.field_separator_ = field_separator;
-  message.component_separator_ = encoding[0];
+  message.separators_.field = field_separator;
+  message.separators_.component = encoding[0];
   if (encoding.size() > 1) {
-    message.repetition_separator_ = encoding[1];
+    message.separators_.repetition = encoding[1];
+  }
+  if (encoding.size() > 2) {
+    message.separators_.escape = encoding[2];
   }
   if (encoding.size() > 3) {
-    message.subcomponent_separator_ = encoding[3];  // encoding[2] is the escape character
+    message.separators_.subcomponent = encoding[3];
   }
   message.text_ = std::move(text);  // last, because the views above point into `text`
   message.find_segments();
@@ -155,7 +158,7 @@ void Message::find_segments() {
     ++line_number;
     const std::size_t end = std::min(all.find_first_of("\r\n", start), all.size());
     const std::string_view line = all.substr(start, end - start);
-    if (starts_with_name(line) && (line.size() == 3 || line[3] == field_separator_)) {
+    if (starts_with_name(line) && (line.size() == 3 || line[3] == separators_.field)) {
       segments_.push_back({start, line.size()});
     } else if (!line.empty()) {
       bad_lines_.push_back(line_number);
@@ -174,10 +177,10 @@ std::string_view Message::find_field(const Path& path) const {
     }
     const std::string_view fields = line.substr(std::min<std::size_t>(4, line.size()));
     if (path.segment != "MSH") {
-      return part(fields, field_separator_, path.field);
+      return part(fields, separators_.field, path.field);
     }
     // MSH-1 is the separator after the name, so the first field behind it is MSH-2.
-    return path.field == 1 ? line.substr(3, 1) : part(fields, field_separator_, path.field - 1);
+    return path.field == 1 ? line.substr(3, 1) : part(fields, separators_.field, path.field - 1);
   }
   return {};
 }
@@ -193,13 +196,13 @@ std::string_view Message::find(const Path& path) const {
     return is_first ? text : std::string_view();
   }
   if (path.repetition > 0 || path.component > 0) {
-    text = part(text, repetition_separator_, std::max<std::size_t>(path.repetition, 1));
+    text = part(text, separators_.repetition, std::max<std::size_t>(path.repetition, 1));
   }
   if (path.component > 0) {
-    text = part(text, component_separator_, path.component);
+    text = part(text, separators_.component, path.component);
   }
   if (path.subcomponent > 0) {
-    text = part(text, subcomponent_separator_, path.subcomponent);
+    text = part(text, separators_.subcomponent, path.subcomponent);
   }
   return text;
 }
@@ -209,7 +212,9 @@ std::string Message::get(std::string_view path) const {
   // find() already takes the first repetition when a component is given.
   wanted.component = std::max<std::size_t>(wanted.component, 1);
   wanted.subcomponent = std::max<std::size_t>(wanted.subcomponent, 1);
-  return std::string(find(wanted));
+  const std::string_view text = find(wanted);
+  // Cut first, decode second: a decoded separator must not split the value.
+  return holds_separators(wanted) ? std::string(text) : unescape(text, separators_);
 }
 
 std::string_view Message::raw(std::string_view path) const { return find(parse_path(path)); }
@@ -230,10 +235,11 @@ std::size_t Message::count(std::string_view path) const {
   if (text.empty()) {
     return 0;
   }
-  if (holds_separators(wanted) || !repetition_separator_) {
+  if (holds_separators(wanted) || !separators_.repetition) {
     return 1;
   }
-  return static_cast<std::size_t>(std::count(text.begin(), text.end(), *repetition_separator_)) + 1;
+  return static_cast<std::size_t>(std::count(text.begin(), text.end(), *separators_.repetition)) +
+         1;
 }
 
 std::vector<Value> Message::values() const {
@@ -254,7 +260,7 @@ std::vector<Value> Message::values() const {
       path += "[" + std::to_string(index) + "]";
     }
 
-    auto fields = split(line.substr(std::min<std::size_t>(4, line.size())), field_separator_);
+    auto fields = split(line.substr(std::min<std::size_t>(4, line.size())), separators_.field);
     if (name == "MSH") {
       fields.insert(fields.begin(), line.substr(3, 1));  // MSH-1 is the separator itself
     }
@@ -273,11 +279,11 @@ std::vector<Value> Message::values() const {
 // Adds each value in one field. A number is only shown where there is more than one to choose from.
 void Message::add_values(const std::string& field_path, std::string_view field,
                          std::vector<Value>& found) const {
-  const auto repetitions = split(field, repetition_separator_);
+  const auto repetitions = split(field, separators_.repetition);
   for (std::size_t r = 0; r < repetitions.size(); ++r) {
-    const auto components = split(repetitions[r], component_separator_);
+    const auto components = split(repetitions[r], separators_.component);
     for (std::size_t c = 0; c < components.size(); ++c) {
-      const auto subcomponents = split(components[c], subcomponent_separator_);
+      const auto subcomponents = split(components[c], separators_.subcomponent);
       for (std::size_t s = 0; s < subcomponents.size(); ++s) {
         if (subcomponents[s].empty()) {
           continue;
@@ -292,7 +298,7 @@ void Message::add_values(const std::string& field_path, std::string_view field,
         if (subcomponents.size() > 1) {
           path += "." + std::to_string(s + 1);
         }
-        found.push_back({path, std::string(subcomponents[s])});
+        found.push_back({path, unescape(subcomponents[s], separators_)});
       }
     }
   }
