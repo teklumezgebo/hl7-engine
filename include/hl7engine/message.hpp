@@ -6,6 +6,8 @@
 #include <string_view>
 #include <vector>
 
+#include "hl7engine/escape.hpp"
+
 namespace hl7 {
 
 struct Path;  // a path taken apart, see message.cpp
@@ -26,17 +28,18 @@ class Message {
   // Returns nullopt if the text doesn't start with a usable MSH line.
   [[nodiscard]] static std::optional<Message> parse(std::string text);
 
-  // One value. Numbers left out mean the first. "" if it isn't in the message.
+  // One value, with escape sequences decoded. Numbers left out mean the first. "" if it isn't in
+  // the message.
   [[nodiscard]] std::string get(std::string_view path) const;
 
-  // The text as sent. Numbers left out at the end mean all of it. "" if it isn't in the message.
-  // The view is only valid while this Message exists.
+  // The text as sent, not decoded. Numbers left out at the end mean all of it. "" if it isn't in
+  // the message. The view is only valid while this Message exists.
   [[nodiscard]] std::string_view raw(std::string_view path) const;
 
   // How many segments ("OBX") or repetitions of a field ("PID-3"). An empty field has 0.
   [[nodiscard]] std::size_t count(std::string_view path) const;
 
-  // Every value that isn't empty, in message order.
+  // Every value that isn't empty, decoded, in message order.
   [[nodiscard]] std::vector<Value> values() const;
 
   // Numbers of the lines that aren't segments, counted from 1. Never their text: it may be
@@ -61,11 +64,7 @@ class Message {
   std::string text_;
   std::vector<Segment> segments_;
   std::vector<std::size_t> bad_lines_;
-  char field_separator_ = '|';
-  // Empty if the message doesn't declare one. Then nothing is split on it.
-  std::optional<char> component_separator_;
-  std::optional<char> repetition_separator_;
-  std::optional<char> subcomponent_separator_;
+  Separators separators_;
 };
 
 }  // namespace hl7
