@@ -5,3 +5,5 @@ data/
 crash-*
 leak-*
 timeout-*
+.vscode
+blog-notes.md
