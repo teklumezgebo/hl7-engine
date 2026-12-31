@@ -7,7 +7,7 @@ A fault-tolerant HL7 v2 interface engine in C++20. It receives HL7 v2 messages o
 
 ## Quick start
 
-Requires CMake ≥ 3.25, Ninja, and a C++20 compiler. First time? See [docs/setup.md](docs/setup.md).
+Requires CMake ≥ 3.25, Ninja, and a C++20 compiler. See [docs/setup.md](docs/setup.md).
 
 ```bash
 cmake --preset dev          # configure (Debug + ASan/UBSan)

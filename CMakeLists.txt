@@ -59,6 +59,10 @@ target_link_libraries(hl7-engine PRIVATE hl7engine_core)
 target_compile_definitions(hl7-engine PRIVATE HL7ENGINE_VERSION="${PROJECT_VERSION}")
 hl7_defaults(hl7-engine)
 
+add_executable(hl7-print src/print_main.cpp)
+target_link_libraries(hl7-print PRIVATE hl7engine_core)
+hl7_defaults(hl7-print)
+
 enable_testing()
 add_executable(hl7engine_tests
   tests/ack_test.cpp
@@ -68,12 +72,15 @@ add_executable(hl7engine_tests
   tests/message_test.cpp
   tests/mllp_test.cpp
   tests/msh_test.cpp
+  tests/print_test.cpp
   tests/server_test.cpp)
 target_link_libraries(hl7engine_tests PRIVATE hl7engine_core GTest::gtest_main)
 target_compile_options(hl7engine_tests PRIVATE ${HL7_WARNINGS})  # no clang-tidy on test macros
-# server_test.cpp starts the real program.
-add_dependencies(hl7engine_tests hl7-engine)
-target_compile_definitions(hl7engine_tests PRIVATE HL7_ENGINE_PATH="$<TARGET_FILE:hl7-engine>")
+# server_test.cpp and print_test.cpp start the real programs.
+add_dependencies(hl7engine_tests hl7-engine hl7-print)
+target_compile_definitions(hl7engine_tests PRIVATE
+  HL7_ENGINE_PATH="$<TARGET_FILE:hl7-engine>"
+  HL7_PRINT_PATH="$<TARGET_FILE:hl7-print>")
 include(GoogleTest)
 gtest_discover_tests(hl7engine_tests)
 
