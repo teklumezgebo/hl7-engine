@@ -8,6 +8,8 @@
 
 namespace hl7 {
 
+struct Path;  // a path taken apart, see message.cpp
+
 // One value and the path that reads it, e.g. {"PID-5.1", "DOE"}.
 struct Value {
   std::string path;
@@ -51,6 +53,8 @@ class Message {
 
   Message() = default;  // only parse() makes one
   void find_segments();
+  std::string_view find_field(const Path& path) const;
+  std::string_view find(const Path& path) const;
 
   std::string text_;
   std::vector<Segment> segments_;

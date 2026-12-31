@@ -8,6 +8,16 @@
 
 namespace hl7 {
 
+// A path such as OBX[3]-5[2].1.2, taken apart. 0 means the number was left out.
+struct Path {
+  std::string_view segment;
+  std::size_t segment_index = 0;
+  std::size_t field = 0;
+  std::size_t repetition = 0;
+  std::size_t component = 0;
+  std::size_t subcomponent = 0;
+};
+
 namespace {
 
 bool is_capital(char c) { return c >= 'A' && c <= 'Z'; }
@@ -18,16 +28,6 @@ bool starts_with_name(std::string_view text) {
   return text.size() >= 3 && is_capital(text[0]) && is_capital_or_digit(text[1]) &&
          is_capital_or_digit(text[2]);
 }
-
-// A path such as OBX[3]-5[2].1.2, taken apart. 0 means the number was left out.
-struct Path {
-  std::string_view segment;
-  std::size_t segment_index = 0;
-  std::size_t field = 0;
-  std::size_t repetition = 0;
-  std::size_t component = 0;
-  std::size_t subcomponent = 0;
-};
 
 // `rest` is the part of the path from the mistake on.
 [[noreturn]] void refuse_path(std::string_view rest) {
@@ -89,6 +89,21 @@ Path parse_path(std::string_view rest) {
   return path;
 }
 
+// Part `number` of `text`, counted from 1. Without a separator, all of the text is part 1.
+std::string_view part(std::string_view text, std::optional<char> separator, std::size_t number) {
+  for (; number > 1; --number) {
+    const std::size_t end = separator ? text.find(*separator) : std::string_view::npos;
+    if (end == std::string_view::npos) {
+      return {};
+    }
+    text.remove_prefix(end + 1);
+  }
+  return separator ? text.substr(0, text.find(*separator)) : text;
+}
+
+// MSH-1 and MSH-2 hold the separators themselves, so they are never split.
+bool holds_separators(const Path& path) { return path.segment == "MSH" && path.field <= 2; }
+
 }  // namespace
 
 std::optional<Message> Message::parse(std::string text) {
@@ -134,6 +149,70 @@ void Message::find_segments() {
     }
     start = end + (all.substr(end, 2) == "\r\n" ? 2 : 1);
   }
+}
+
+// The whole field, or "" if it isn't in the message.
+std::string_view Message::find_field(const Path& path) const {
+  std::size_t segments_left = std::max<std::size_t>(path.segment_index, 1);
+  for (const Segment& segment : segments_) {
+    const std::string_view line = std::string_view(text_).substr(segment.start, segment.length);
+    if (!line.starts_with(path.segment) || --segments_left > 0) {
+      continue;
+    }
+    const std::string_view fields = line.substr(std::min<std::size_t>(4, line.size()));
+    if (path.segment != "MSH") {
+      return part(fields, field_separator_, path.field);
+    }
+    // MSH-1 is the separator after the name, so the first field behind it is MSH-2.
+    return path.field == 1 ? line.substr(3, 1) : part(fields, field_separator_, path.field - 1);
+  }
+  return {};
+}
+
+// Numbers left out at the end mean all of it. One left out in the middle means the first.
+std::string_view Message::find(const Path& path) const {
+  if (path.field == 0) {
+    throw std::invalid_argument("HL7 path needs a field, such as PID-5");
+  }
+  std::string_view text = find_field(path);
+  if (holds_separators(path)) {
+    const bool is_first = std::max({path.repetition, path.component, path.subcomponent}) <= 1;
+    return is_first ? text : std::string_view();
+  }
+  if (path.repetition > 0 || path.component > 0) {
+    text = part(text, repetition_separator_, std::max<std::size_t>(path.repetition, 1));
+  }
+  if (path.component > 0) {
+    text = part(text, component_separator_, path.component);
+  }
+  if (path.subcomponent > 0) {
+    text = part(text, subcomponent_separator_, path.subcomponent);
+  }
+  return text;
+}
+
+std::string_view Message::raw(std::string_view path) const { return find(parse_path(path)); }
+
+std::size_t Message::count(std::string_view path) const {
+  const Path wanted = parse_path(path);
+  if (wanted.repetition > 0 || wanted.component > 0 ||
+      (wanted.segment_index > 0 && wanted.field == 0)) {
+    throw std::invalid_argument("count takes a segment or a field, such as OBX or PID-3");
+  }
+  if (wanted.field == 0) {
+    return static_cast<std::size_t>(
+        std::count_if(segments_.begin(), segments_.end(), [&](const Segment& segment) {
+          return std::string_view(text_).substr(segment.start, 3) == wanted.segment;
+        }));
+  }
+  const std::string_view text = find_field(wanted);
+  if (text.empty()) {
+    return 0;
+  }
+  if (holds_separators(wanted) || !repetition_separator_) {
+    return 1;
+  }
+  return static_cast<std::size_t>(std::count(text.begin(), text.end(), *repetition_separator_)) + 1;
 }
 
 const std::vector<std::size_t>& Message::bad_lines() const { return bad_lines_; }

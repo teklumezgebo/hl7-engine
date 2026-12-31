@@ -154,6 +154,7 @@ TEST(MessageParse, KeepsUnknownAndEmptySegments) {
   EXPECT_EQ(msg.raw("ZPI-1"), "x");
   EXPECT_EQ(msg.raw("Z99-1"), "y");
   EXPECT_EQ(msg.count("PID"), 1u);
+  EXPECT_EQ(msg.raw("PID-1"), "");
   EXPECT_EQ(msg.count("PV1"), 1u);
   EXPECT_TRUE(msg.bad_lines().empty());
 }
