@@ -2,7 +2,7 @@
 
 A fault-tolerant HL7 v2 interface engine in C++20. It receives HL7 v2 messages over MLLP/TCP, stores each one durably before acknowledging it, and (in later milestones) translates them to FHIR and delivers them with retries.
 
-> **Status:** M0 done (MLLP receiver, see [docs/design/M0.md](docs/design/M0.md)). Next: M1, the full HL7 v2 parser (see [docs/design/M1.md](docs/design/M1.md)).
+> **Status:** M0 (MLLP receiver, see [docs/design/M0.md](docs/design/M0.md)) and M1 (HL7 v2 parser, see [docs/design/M1.md](docs/design/M1.md)) are done. Next: M2, turning admissions into FHIR.
 > Uses synthetic data only. Never point this at real patient data.
 
 ## Quick start
@@ -44,7 +44,7 @@ printf 'MSH|^~\\&|REGSYS|HOSP\rPID|1||1001||DOE^JANE\r' > message.hl7
 | Milestone | Goal | Done when |
 |---|---|---|
 | M0 | Receive messages, save them, then acknowledge | Done |
-| M1 | Read any value in an HL7 v2 message | `hl7-print` shows every value in a sample message, and fuzzing finds no crash |
+| M1 | Read any value in an HL7 v2 message | Done |
 | M2 | Turn admissions (ADT) into FHIR patients and encounters | A message sent to the engine shows up as a patient in a HAPI FHIR server |
 | M3 | Never lose a delivery | Killing the engine or the FHIR server at any point loses nothing and creates no duplicates |
 | M4 | Replay saved messages | A chosen message or time range can be delivered again with one command |

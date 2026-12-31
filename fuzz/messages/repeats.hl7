@@ -1,0 +1,4 @@
+MSH|^~\&|LAB
+PID|1||111^^^HOSP&1.2.3~222^^^LAB||DOE^JANE
+OBX|1|NM|GLU||5.4
+not a segmentOBX|2|TX|NOTE||a&b^c~~d&^MSH|^~\&|SECONDZPI|~|^|&|""
