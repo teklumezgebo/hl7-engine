@@ -1,5 +1,7 @@
 #include "hl7engine/escape.hpp"
 
+#include <charconv>
+
 namespace hl7 {
 
 namespace {
@@ -25,6 +27,24 @@ std::optional<char> decode_separator(std::string_view code, const Separators& se
   }
 }
 
+// The bytes in a hex code such as X0D0A, where every two digits are one byte.
+std::optional<std::string> decode_hex(std::string_view code) {
+  if (!code.starts_with('X') || code.size() < 3 || code.size() % 2 == 0) {
+    return std::nullopt;
+  }
+  std::string bytes;
+  for (std::size_t i = 1; i < code.size(); i += 2) {
+    const std::string_view digits = code.substr(i, 2);
+    unsigned char byte = 0;
+    const auto result = std::from_chars(digits.data(), digits.data() + digits.size(), byte, 16);
+    if (result.ptr != digits.data() + digits.size()) {
+      return std::nullopt;  // it stopped early, so one of them isn't a hex digit
+    }
+    bytes += static_cast<char>(byte);
+  }
+  return bytes;
+}
+
 }  // namespace
 
 std::string unescape(std::string_view value, const Separators& separators) {
@@ -43,6 +63,8 @@ std::string unescape(std::string_view value, const Separators& separators) {
     const std::string_view code = value.substr(start + 1, end - start - 1);
     if (const auto separator = decode_separator(code, separators)) {
       decoded += *separator;
+    } else if (const auto bytes = decode_hex(code)) {
+      decoded += *bytes;
     } else {
       decoded += value.substr(start, end - start + 1);  // not a code we know, so keep it
     }
