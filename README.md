@@ -22,6 +22,13 @@ Run the server, then send it a message from another terminal:
 scripts/send.sh localhost 2575   # sends a sample ADT^A01, prints the ACK
 ```
 
+Print every value in a message file (synthetic data only, since it shows the contents):
+
+```bash
+printf 'MSH|^~\\&|REGSYS|HOSP\rPID|1||1001||DOE^JANE\r' > message.hl7
+./build/dev/hl7-print message.hl7
+```
+
 ## Layout
 
 | Path | What |
