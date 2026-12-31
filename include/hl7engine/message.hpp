@@ -40,6 +40,16 @@ class Message {
   // Numbers of the lines that aren't segments, counted from 1. Never their text: it may be
   // patient data.
   [[nodiscard]] const std::vector<std::size_t>& bad_lines() const;
+
+ private:
+  Message() = default;  // only parse() makes one
+
+  std::string text_;
+  char field_separator_ = '|';
+  // Empty if the message doesn't declare one. Then nothing is split on it.
+  std::optional<char> component_separator_;
+  std::optional<char> repetition_separator_;
+  std::optional<char> subcomponent_separator_;
 };
 
 }  // namespace hl7

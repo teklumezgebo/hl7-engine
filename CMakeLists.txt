@@ -45,6 +45,7 @@ add_library(hl7engine_core
   src/ack.cpp
   src/durable_sync.cpp
   src/journal.cpp
+  src/message.cpp
   src/mllp.cpp
   src/msh.cpp
   src/write_all.cpp)
