@@ -16,6 +16,10 @@ if(HL7_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+if(HL7_FUZZ)
+  add_compile_options(-fsanitize=fuzzer-no-link)  # lets the fuzzer see which code its input reaches
+endif()
+
 # Dependencies are downloaded at configure time. SYSTEM keeps their warnings out of our build.
 include(FetchContent)
 FetchContent_Declare(googletest SYSTEM
@@ -85,8 +89,10 @@ include(GoogleTest)
 gtest_discover_tests(hl7engine_tests)
 
 if(HL7_FUZZ)
-  add_executable(fuzz_frame_decoder fuzz/fuzz_frame_decoder.cpp)
-  target_link_libraries(fuzz_frame_decoder PRIVATE hl7engine_core)
-  target_compile_options(fuzz_frame_decoder PRIVATE -fsanitize=fuzzer)
-  target_link_options(fuzz_frame_decoder PRIVATE -fsanitize=fuzzer)
+  foreach(target fuzz_frame_decoder fuzz_message)
+    add_executable(${target} fuzz/${target}.cpp)
+    target_link_libraries(${target} PRIVATE hl7engine_core)
+    target_compile_options(${target} PRIVATE -fsanitize=fuzzer)
+    target_link_options(${target} PRIVATE -fsanitize=fuzzer)
+  endforeach()
 endif()

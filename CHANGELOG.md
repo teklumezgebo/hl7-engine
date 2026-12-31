@@ -15,4 +15,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - Logs without message contents, with limits so a sender can't flood them.
 - HL7 v2 message parser: reads any value by its HL7 name, such as `PID-5.1`, decodes escape sequences, and reports lines it can't use.
 - `hl7-print FILE` prints every value in a message.
+- Fuzz target for the message parser. The fuzzer now also sees which engine code its input reaches.
 - `durable_sync()` with macOS `F_FULLFSYNC` / Linux `fsync`.

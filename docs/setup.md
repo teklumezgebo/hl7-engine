@@ -118,14 +118,17 @@ gh pr create --fill                         # write: what changed, how you teste
 ```
 Merge only when CI is green. Squash-merge keeps `main` readable.
 
-## 8. Fuzzing (needed from M1; try it once the decoder works)
+## 8. Fuzzing
 
 ```bash
 cmake --preset fuzz && cmake --build --preset fuzz
-mkdir -p build/fuzz/corpus
+mkdir -p build/fuzz/corpus build/fuzz/corpus_message
 ./build/fuzz/fuzz_frame_decoder build/fuzz/corpus -max_total_time=60
+./build/fuzz/fuzz_message build/fuzz/corpus_message fuzz/messages -max_total_time=60
 ```
-**Check:** it runs for 60 s and prints `Done`. If it finds a crash, it writes a `crash-*` file you can replay with `./build/fuzz/fuzz_frame_decoder crash-<id>`.
+The second one starts from the synthetic messages in `fuzz/messages`.
+
+**Check:** each runs for 60 s and prints `Done`. If one finds a crash, it writes a `crash-*` file you can replay with `./build/fuzz/fuzz_frame_decoder crash-<id>`.
 
 If the fuzz build fails with linker errors about `libc++`, run `brew info llvm` and compare its "To use the bundled libc++" instructions with the `CMAKE_EXE_LINKER_FLAGS` in `CMakePresets.json`.
 
