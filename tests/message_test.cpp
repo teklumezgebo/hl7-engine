@@ -1,7 +1,7 @@
-// Tests for Message (issues #14 and #15). Rules: design doc M1, sections 6.3 and 6.4.
+// Tests for Message (issues #14, #15 and #16). Rules: design doc M1, sections 6.3 and 6.4.
 // To work through them one at a time while implementing:
 //   ctest --preset dev -R MessageParse.FindsEverySegmentInOrder
-// Decoding escape sequences comes in #16, so no value read with get() here contains one.
+// The escape codes themselves are tested in escape_test.cpp.
 
 #include "hl7engine/message.hpp"
 
@@ -366,6 +366,50 @@ TEST(MessagePaths, InvalidPathsThrow) {
   }
   // A mistake in the path is reported even when the message has no such segment.
   EXPECT_THROW((void)msg.get("ZZZ-0"), std::invalid_argument);
+}
+
+// ---------- #16: escapes ----------
+
+TEST(MessageEscapes, GetDecodesAndRawDoesNot) {
+  const Message msg = parsed(kMsh + "NTE|Smith \\T\\ Sons^a\\X0D\\b\r");
+  EXPECT_EQ(msg.get("NTE-1"), "Smith & Sons");
+  EXPECT_EQ(msg.get("NTE-1.2"), "a\rb");
+  EXPECT_EQ(msg.raw("NTE-1"), "Smith \\T\\ Sons^a\\X0D\\b");
+}
+
+// Decoding before cutting would turn each of these into a real separator.
+TEST(MessageEscapes, ADecodedSeparatorNeverSplitsAValue) {
+  const Message msg = parsed(kMsh + "NTE|a\\F\\b\\S\\c\\T\\d\\R\\e\\X7C\\f|next\r");
+  EXPECT_EQ(msg.get("NTE-1"), "a|b^c&d~e|f");
+  EXPECT_EQ(msg.get("NTE-1.2"), "");
+  EXPECT_EQ(msg.get("NTE-2"), "next");
+  EXPECT_EQ(msg.count("NTE-1"), 1u);
+}
+
+TEST(MessageEscapes, UseTheSeparatorsOfTheMessage) {
+  const Message msg = parsed("MSH#*@!%#LAB\rNTE#!F!!S!!T!!R!!E!#\\T\\\r");
+  EXPECT_EQ(msg.get("NTE-1"), "#*%@!");
+  EXPECT_EQ(msg.get("NTE-2"), "\\T\\");
+}
+
+TEST(MessageEscapes, StayAsTheyAreWithoutAnEscapeCharacter) {
+  EXPECT_EQ(parsed("MSH|^~\rNTE|\\S\\\r").get("NTE-1"), "\\S\\");
+}
+
+// This MSH-2 happens to contain \F\, but it is a list of characters, not text with a code in it.
+TEST(MessageEscapes, MshTwoIsNeverDecoded) {
+  const Message msg = parsed("MSH|^~\\F\\|LAB\r");
+  EXPECT_EQ(msg.get("MSH-2"), "^~\\F\\");
+  EXPECT_EQ(msg.values()[1].text, "^~\\F\\");
+}
+
+TEST(MessageEscapes, ValuesAreDecodedToo) {
+  const Message msg = parsed(kMsh + "NTE|a\\T\\b^\\H\\c\r");
+  const auto values = msg.values();
+  ASSERT_EQ(values.size(), 5u);
+  EXPECT_EQ(values[3], (Value{"NTE-1.1", "a&b"}));
+  EXPECT_EQ(values[4], (Value{"NTE-1.2", "\\H\\c"}));
+  expect_paths_agree(msg);
 }
 
 // ---------- #15: count ----------
