@@ -69,6 +69,20 @@ TEST(ParseMsh, CompositeMessageTypeIsKeptWhole) {
   EXPECT_EQ(h->message_type, "ORU^R01^ORU_R01");
 }
 
+// The ACK sends these fields back, so they stay exactly as they came: not decoded, not split.
+TEST(ParseMsh, FieldsAreKeptAsSent) {
+  const auto h =
+      parse_msh("MSH|^~\\&|A\\T\\1~A2|B^2|C&3|D\\F\\4|||ADT^A01|MSG\\S\\1^x|P^T|2.5.1^USA");
+  ASSERT_TRUE(h.has_value());
+  EXPECT_EQ(h->sending_application, "A\\T\\1~A2");
+  EXPECT_EQ(h->sending_facility, "B^2");
+  EXPECT_EQ(h->receiving_application, "C&3");
+  EXPECT_EQ(h->receiving_facility, "D\\F\\4");
+  EXPECT_EQ(h->control_id, "MSG\\S\\1^x");
+  EXPECT_EQ(h->processing_id, "P^T");
+  EXPECT_EQ(h->version, "2.5.1^USA");
+}
+
 // ---------- delimiters come from the message ----------
 
 TEST(ParseMsh, ReadsNonDefaultDelimiters) {
