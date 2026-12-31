@@ -44,6 +44,7 @@ endfunction()
 add_library(hl7engine_core
   src/ack.cpp
   src/durable_sync.cpp
+  src/escape.cpp
   src/journal.cpp
   src/message.cpp
   src/mllp.cpp
