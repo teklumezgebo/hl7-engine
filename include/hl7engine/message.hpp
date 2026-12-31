@@ -1,0 +1,45 @@
+#pragma once
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace hl7 {
+
+// One value and the path that reads it, e.g. {"PID-5.1", "DOE"}.
+struct Value {
+  std::string path;
+  std::string text;
+
+  bool operator==(const Value&) const = default;
+};
+
+// A parsed HL7 v2 message. Values are looked up by path: OBX[3]-5[2].1.2 is segment, field,
+// repetition, component and subcomponent, all counted from 1 (design doc M1 6.4).
+// A path that isn't valid throws std::invalid_argument.
+class Message {
+ public:
+  // Returns nullopt if the text doesn't start with a usable MSH line.
+  [[nodiscard]] static std::optional<Message> parse(std::string text);
+
+  // One value. Numbers left out mean the first. "" if it isn't in the message.
+  [[nodiscard]] std::string get(std::string_view path) const;
+
+  // The text as sent. Numbers left out at the end mean all of it. "" if it isn't in the message.
+  // The view is only valid while this Message exists.
+  [[nodiscard]] std::string_view raw(std::string_view path) const;
+
+  // How many segments ("OBX") or repetitions of a field ("PID-3"). An empty field has 0.
+  [[nodiscard]] std::size_t count(std::string_view path) const;
+
+  // Every value that isn't empty, in message order.
+  [[nodiscard]] std::vector<Value> values() const;
+
+  // Numbers of the lines that aren't segments, counted from 1. Never their text: it may be
+  // patient data.
+  [[nodiscard]] const std::vector<std::size_t>& bad_lines() const;
+};
+
+}  // namespace hl7

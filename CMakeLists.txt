@@ -62,6 +62,7 @@ add_executable(hl7engine_tests
   tests/ack_test.cpp
   tests/io_test.cpp
   tests/journal_test.cpp
+  tests/message_test.cpp
   tests/mllp_test.cpp
   tests/msh_test.cpp
   tests/server_test.cpp)
