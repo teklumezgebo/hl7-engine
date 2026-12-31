@@ -220,6 +220,7 @@ TEST(MessageSeparators, MissingOnesAreNeverSplitOn) {
   EXPECT_EQ(msg.count("PID-1"), 1u);
   EXPECT_EQ(msg.get("PID-1.1"), field);
   EXPECT_EQ(msg.get("PID-1.2"), "second");
+  EXPECT_EQ(msg.values().size(), 4u);  // MSH-1, MSH-2 and the two above
 }
 
 TEST(MessageSeparators, ExtraOnesAreIgnored) {

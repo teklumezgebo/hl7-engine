@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <map>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -101,6 +102,18 @@ std::string_view part(std::string_view text, std::optional<char> separator, std:
   return separator ? text.substr(0, text.find(*separator)) : text;
 }
 
+// Every part of `text`, for when all of them are needed.
+std::vector<std::string_view> split(std::string_view text, std::optional<char> separator) {
+  std::vector<std::string_view> parts;
+  std::size_t end = 0;
+  while (separator && (end = text.find(*separator)) != std::string_view::npos) {
+    parts.push_back(text.substr(0, end));
+    text.remove_prefix(end + 1);
+  }
+  parts.push_back(text);
+  return parts;
+}
+
 // MSH-1 and MSH-2 hold the separators themselves, so they are never split.
 bool holds_separators(const Path& path) { return path.segment == "MSH" && path.field <= 2; }
 
@@ -191,6 +204,14 @@ std::string_view Message::find(const Path& path) const {
   return text;
 }
 
+std::string Message::get(std::string_view path) const {
+  Path wanted = parse_path(path);
+  // find() already takes the first repetition when a component is given.
+  wanted.component = std::max<std::size_t>(wanted.component, 1);
+  wanted.subcomponent = std::max<std::size_t>(wanted.subcomponent, 1);
+  return std::string(find(wanted));
+}
+
 std::string_view Message::raw(std::string_view path) const { return find(parse_path(path)); }
 
 std::size_t Message::count(std::string_view path) const {
@@ -213,6 +234,68 @@ std::size_t Message::count(std::string_view path) const {
     return 1;
   }
   return static_cast<std::size_t>(std::count(text.begin(), text.end(), *repetition_separator_)) + 1;
+}
+
+std::vector<Value> Message::values() const {
+  const std::string_view all = text_;
+  std::map<std::string_view, std::size_t> totals;
+  for (const Segment& segment : segments_) {
+    ++totals[all.substr(segment.start, 3)];
+  }
+
+  std::vector<Value> found;
+  std::map<std::string_view, std::size_t> seen;
+  for (const Segment& segment : segments_) {
+    const std::string_view line = all.substr(segment.start, segment.length);
+    const std::string_view name = line.substr(0, 3);
+    const std::size_t index = ++seen[name];
+    std::string path(name);
+    if (totals[name] > 1) {
+      path += "[" + std::to_string(index) + "]";
+    }
+
+    auto fields = split(line.substr(std::min<std::size_t>(4, line.size())), field_separator_);
+    if (name == "MSH") {
+      fields.insert(fields.begin(), line.substr(3, 1));  // MSH-1 is the separator itself
+    }
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+      const std::string field_path = path + "-" + std::to_string(i + 1);
+      if (!holds_separators({.segment = name, .field = i + 1})) {
+        add_values(field_path, fields[i], found);
+      } else if (!fields[i].empty()) {
+        found.push_back({field_path, std::string(fields[i])});
+      }
+    }
+  }
+  return found;
+}
+
+// Adds each value in one field. A number is only shown where there is more than one to choose from.
+void Message::add_values(const std::string& field_path, std::string_view field,
+                         std::vector<Value>& found) const {
+  const auto repetitions = split(field, repetition_separator_);
+  for (std::size_t r = 0; r < repetitions.size(); ++r) {
+    const auto components = split(repetitions[r], component_separator_);
+    for (std::size_t c = 0; c < components.size(); ++c) {
+      const auto subcomponents = split(components[c], subcomponent_separator_);
+      for (std::size_t s = 0; s < subcomponents.size(); ++s) {
+        if (subcomponents[s].empty()) {
+          continue;
+        }
+        std::string path = field_path;
+        if (repetitions.size() > 1) {
+          path += "[" + std::to_string(r + 1) + "]";
+        }
+        if (components.size() > 1 || subcomponents.size() > 1) {
+          path += "." + std::to_string(c + 1);
+        }
+        if (subcomponents.size() > 1) {
+          path += "." + std::to_string(s + 1);
+        }
+        found.push_back({path, std::string(subcomponents[s])});
+      }
+    }
+  }
 }
 
 const std::vector<std::size_t>& Message::bad_lines() const { return bad_lines_; }

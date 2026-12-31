@@ -55,6 +55,8 @@ class Message {
   void find_segments();
   std::string_view find_field(const Path& path) const;
   std::string_view find(const Path& path) const;
+  void add_values(const std::string& field_path, std::string_view field,
+                  std::vector<Value>& found) const;
 
   std::string text_;
   std::vector<Segment> segments_;
