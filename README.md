@@ -7,7 +7,7 @@ A fault-tolerant HL7 v2 interface engine in C++20. It receives HL7 v2 messages o
 
 ## Quick start
 
-Requires CMake ≥ 3.25, Ninja, and a C++20 compiler. First time? See [docs/setup.md](docs/setup.md).
+Requires CMake ≥ 3.25, Ninja, and a C++20 compiler. See [docs/setup.md](docs/setup.md).
 
 ```bash
 cmake --preset dev          # configure (Debug + ASan/UBSan)
@@ -20,6 +20,13 @@ Run the server, then send it a message from another terminal:
 ```bash
 ./build/dev/hl7-engine --listen 0.0.0.0:2575 --journal ./data/journal.jsonl
 scripts/send.sh localhost 2575   # sends a sample ADT^A01, prints the ACK
+```
+
+Print every value in a message file (synthetic data only, since it shows the contents):
+
+```bash
+printf 'MSH|^~\\&|REGSYS|HOSP\rPID|1||1001||DOE^JANE\r' > message.hl7
+./build/dev/hl7-print message.hl7
 ```
 
 ## Layout

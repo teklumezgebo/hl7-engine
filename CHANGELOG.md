@@ -14,4 +14,5 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - TCP server with one thread per connection, an idle timeout, and flags for the address, journal, message size and timeout.
 - Logs without message contents, with limits so a sender can't flood them.
 - HL7 v2 message parser: reads any value by its HL7 name, such as `PID-5.1`, decodes escape sequences, and reports lines it can't use.
+- `hl7-print FILE` prints every value in a message.
 - `durable_sync()` with macOS `F_FULLFSYNC` / Linux `fsync`.
