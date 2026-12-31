@@ -42,9 +42,19 @@ class Message {
   [[nodiscard]] const std::vector<std::size_t>& bad_lines() const;
 
  private:
+  // Where a segment is in text_. A position stays right when the Message is copied or moved; a
+  // view into text_ might not.
+  struct Segment {
+    std::size_t start;
+    std::size_t length;
+  };
+
   Message() = default;  // only parse() makes one
+  void find_segments();
 
   std::string text_;
+  std::vector<Segment> segments_;
+  std::vector<std::size_t> bad_lines_;
   char field_separator_ = '|';
   // Empty if the message doesn't declare one. Then nothing is split on it.
   std::optional<char> component_separator_;
