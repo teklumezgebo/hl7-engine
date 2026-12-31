@@ -385,6 +385,18 @@ TEST_F(ServerTest, JournalsTheMessageWithItsDetails) {
   EXPECT_TRUE(std::regex_match(saved[0]["received_at"].get<std::string>(), utc));
 }
 
+// The server reads only the header. What to do with the rest is up to whoever reads the journal.
+TEST_F(ServerTest, SavesAndAcceptsAMessageWithABadLine) {
+  ASSERT_NO_FATAL_FAILURE(start());
+  Client client(port_);
+  const std::string text = message("MSG1") + "this line is not a segment\r";
+  client.send(text);
+  ASSERT_NO_FATAL_FAILURE(expect_ack(client.read_ack(), "AA", "MSG1"));
+  const auto saved = records();
+  ASSERT_EQ(saved.size(), 1U);
+  EXPECT_EQ(saved[0]["raw"], text);
+}
+
 TEST_F(ServerTest, MessageIsInTheJournalBeforeItsAckArrives) {
   ASSERT_NO_FATAL_FAILURE(start());
   Client client(port_);
